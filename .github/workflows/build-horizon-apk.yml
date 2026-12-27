@@ -1,3 +1,4 @@
+
 name: Recompilar Horizon Android v1.0.1
 on: workflow_dispatch
 
@@ -6,7 +7,7 @@ permissions:
 
 jobs:
   apk:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 180
     steps:
       - uses: actions/checkout@v4
@@ -14,16 +15,12 @@ jobs:
           repository: GoyDevv/Horizon-Android
           ref: v1.0.1
 
-      - uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: |
+            17
             25
-            21
 
       - uses: gradle/actions/setup-gradle@v4
         with:
@@ -32,21 +29,27 @@ jobs:
       - name: SDK, NDK e Rust
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" \
-            "platforms;android-35" "platforms;android-36" \
-            "build-tools;35.0.0" "ndk;28.2.13676358"
-          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+            "platforms;android-35" "build-tools;35.0.0" "ndk;28.2.13676358"
           rustup show
           rustup target add aarch64-linux-android
-          cargo install cargo-ndk --locked
 
-      - name: Preparar tabelas do motor
-        run: python tools/android_prepare.py
+      - name: Baixar bibliotecas e assets da Mojang
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, urllib.request
+          from concurrent.futures import ThreadPoolExecutor
+          from pathlib import Path
 
-      - name: Compilar APK arm64
-        run: python tools/android_build.py --abi arm64-v8a --public
+          root = Path('.local/android/minecraft')
 
-      - uses: actions/upload-artifact@v4
-        with:
-          name: horizon-android-v1.0.1-arm64
-          if-no-files-found: error
-          path: .local/android/apk/arm64-v8a/*.apk
+          def get(url):
+              with urllib.request.urlopen(url, timeout=120) as r:
+                  return r.read()
+
+          def save(item):
+              path, url, sha1 = item
+              if path.exists() and hashlib.sha1(path.read_bytes()).hexdigest() == sha1:
+                  return
+              data = get(url)
+              assert hashlib.sha1(data).hexdigest() == sha1, url
+              path.parent.mkdir
